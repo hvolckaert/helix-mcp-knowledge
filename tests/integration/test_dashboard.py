@@ -11,6 +11,8 @@ import pytest
 import yaml
 
 from helix_mcp_knowledge.application import KnowledgeApplication
+from helix_mcp_knowledge.catalog.products import ProductCatalog
+from helix_mcp_knowledge.cli.configure import available_official_versions
 from helix_mcp_knowledge.config import load_config
 from helix_mcp_knowledge.dashboard import (
     DashboardHTTPServer,
@@ -41,6 +43,7 @@ from helix_mcp_knowledge.semantic_install_worker import SemanticInstallWorkerLau
 from helix_mcp_knowledge.storage.automation import AutomationStore
 from helix_mcp_knowledge.storage.database import Database
 from helix_mcp_knowledge.storage_retention import RetentionResult
+from helix_mcp_knowledge.sync.manifest import OfficialSourceManifest
 from helix_mcp_knowledge.update_lock import UpdateLock, UpdateLockBusyError
 
 
@@ -84,29 +87,31 @@ def _configuration() -> dict[str, object]:
     }
 
 
-def test_dashboard_state_lists_available_selected_and_project_versions(config_path: Path) -> None:
+def test_dashboard_state_lists_available_selected_and_project_versions(
+    config_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    catalog_with_future_releases: OfficialSourceManifest,
+) -> None:
     _write_manifest(config_path)
+    packaged = catalog_with_future_releases
+    packaged_content = yaml.safe_dump(packaged.model_dump(mode="json")).encode("utf-8")
+    monkeypatch.setattr(
+        "helix_mcp_knowledge.catalog.distribution.read_packaged_resource",
+        lambda _relative: packaged_content,
+    )
+    expected_versions = available_official_versions(
+        packaged, ProductCatalog.from_manifest(packaged)
+    )
 
     state = DashboardService(config_path).state()
 
     products = {item["product_id"]: item for item in state["products"]}
-    assert products["cmdb"]["available_versions"] == ["26.3", "26.2", "26.1"]
-    assert products["cmdb"]["selected_versions"] == ["26.1"]
-    assert products["itsm"]["available_versions"] == ["26.3", "26.2", "26.1"]
-    assert products["arsystem"]["available_versions"] == ["26.3", "26.2", "26.1"]
-    assert products["digital_workplace"]["available_versions"] == [
-        "26.3",
-        "26.2",
-        "26.1",
-    ]
-    assert products["business_workflows"]["available_versions"] == [
-        "26.3",
-        "26.2",
-        "26.1",
-    ]
-    assert products["discovery"]["available_versions"] == ["current"]
-    assert state["catalog"]["effective_revision"] == 1
-    assert state["catalog"]["current_revision"] == 1
+    assert set(products) == set(expected_versions)
+    for product, versions in expected_versions.items():
+        assert products[product]["available_versions"] == versions
+        assert products[product]["selected_versions"] == (["26.1"] if product == "cmdb" else [])
+    assert state["catalog"]["effective_revision"] == packaged.catalog_revision
+    assert state["catalog"]["current_revision"] == packaged.catalog_revision
     projects = {item["project_id"]: item for item in state["projects"]}
     assert projects["example_project"]["products"] == {"cmdb": "26.1"}
     assert state["sync"]["official"]["status"] == "not_started"

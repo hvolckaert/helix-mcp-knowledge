@@ -329,13 +329,13 @@ def main() -> int:
             ]
         }:
             raise RuntimeError(f"configured product is not visible before sync: {products}")
-        catalog = json.loads(
+        catalogs = json.loads(
             _run(
                 [
                     str(python),
                     "-c",
                     (
-                        "import json, sys; "
+                        "import json, sys; from pathlib import Path; "
                         "from helix_mcp_knowledge.catalog.products import ProductCatalog; "
                         "from helix_mcp_knowledge.cli.configure import "
                         "available_official_versions; "
@@ -345,28 +345,21 @@ def main() -> int:
                         "config = load_config(sys.argv[1]); "
                         "manifest = OfficialSourceManifest.load("
                         "config.official_manifest_path); "
-                        "catalog = ProductCatalog.from_manifest(manifest); "
-                        "print(json.dumps({'revision': manifest.catalog_revision, "
-                        "'products': available_official_versions(manifest, catalog)}, "
+                        "manifests = {'installed': manifest, "
+                        "'repository': OfficialSourceManifest.load(Path(sys.argv[2]))}; "
+                        "print(json.dumps({name: {'revision': value.catalog_revision, "
+                        "'products': available_official_versions("
+                        "value, ProductCatalog.from_manifest(value))} "
+                        "for name, value in manifests.items()}, "
                         "sort_keys=True))"
                     ),
                     str(config),
+                    str(REPOSITORY_ROOT / "config/sources/bmc-official-26.1.yaml"),
                 ]
             ).stdout
         )
-        expected_catalog = {
-            "revision": 1,
-            "products": {
-                "arsystem": ["26.3", "26.2", "26.1"],
-                "business_workflows": ["26.3", "26.2", "26.1"],
-                "cmdb": ["26.3", "26.2", "26.1"],
-                "digital_workplace": ["26.3", "26.2", "26.1"],
-                "discovery": ["current"],
-                "itsm": ["26.3", "26.2", "26.1"],
-            },
-        }
-        if catalog != expected_catalog:
-            raise RuntimeError(f"wheel does not expose the supported catalog: {catalog}")
+        if catalogs["installed"] != catalogs["repository"]:
+            raise RuntimeError(f"wheel does not expose the repository catalog: {catalogs}")
         sync_status = json.loads(
             _run(
                 [

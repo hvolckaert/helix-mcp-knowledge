@@ -6,6 +6,12 @@ from pathlib import Path
 import pytest
 
 from helix_mcp_knowledge.application import KnowledgeApplication
+from helix_mcp_knowledge.catalog.watch import (
+    CandidateValidation,
+    CatalogWatchConfig,
+    add_validated_candidates,
+)
+from helix_mcp_knowledge.sync.manifest import OfficialSourceManifest
 
 CONFIG = """
 server:
@@ -79,6 +85,30 @@ bmc:
       version: "{version}"
 tags: [cmdb]
 """
+
+
+@pytest.fixture(params=[(), ("26.4",), ("26.4", "27.1")], ids=["packaged", "next", "next-year"])
+def catalog_with_future_releases(request: pytest.FixtureRequest) -> OfficialSourceManifest:
+    """Exercise the packaged catalog and offline proposals from the watch pipeline."""
+    repository_root = Path(__file__).resolve().parents[1]
+    manifest = OfficialSourceManifest.load(
+        repository_root / "config/sources/bmc-official-26.1.yaml"
+    )
+    settings = CatalogWatchConfig.load(repository_root / "config/catalog-watch.yaml")
+    for version in request.param:
+        candidates = [
+            CandidateValidation(
+                product=product,
+                version=version,
+                root_url=target.root_url_template.format(
+                    version=version, compact_version=version.replace(".", "")
+                ),
+                status="validated",
+            )
+            for product, target in settings.products.items()
+        ]
+        manifest = add_validated_candidates(manifest, settings, candidates)
+    return manifest
 
 
 @pytest.fixture
