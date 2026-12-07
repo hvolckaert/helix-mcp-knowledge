@@ -1,5 +1,5 @@
 schema_version: 2
-catalog_revision: 1
+catalog_revision: 2
 products:
 - product_id: arsystem
   name: BMC Helix Innovation Suite / AR System
@@ -283,6 +283,56 @@ sources:
   language: en
   enabled: true
   metadata: {}
+- source_id: bmc-arsystem-26-4-home
+  title: BMC Helix Innovation Suite / AR System 26.4
+  url: https://docs.helixops.ai/bin/Service-Management/Innovation-Suite/BMC-Helix-Innovation-Suite/is264/
+  local_path: arsystem/26.4/home.html
+  product: arsystem
+  version: '26.4'
+  document_type: concept
+  language: en
+  enabled: true
+  metadata: {}
+- source_id: bmc-business-workflows-26-4-home
+  title: BMC Helix Business Workflows 26.4
+  url: https://docs.helixops.ai/bin/Service-Management/Enterprise-Service-Management/BMC-Helix-Business-Workflows/bwf264/
+  local_path: business_workflows/26.4/home.html
+  product: business_workflows
+  version: '26.4'
+  document_type: concept
+  language: en
+  enabled: true
+  metadata: {}
+- source_id: bmc-cmdb-26-4-home
+  title: BMC Helix CMDB 26.4
+  url: https://docs.helixops.ai/bin/Service-Management/IT-Service-Management/BMC-Helix-CMDB/ac264/
+  local_path: cmdb/26.4/home.html
+  product: cmdb
+  version: '26.4'
+  document_type: concept
+  language: en
+  enabled: true
+  metadata: {}
+- source_id: bmc-digital-workplace-26-4-home
+  title: BMC Helix Digital Workplace 26.4
+  url: https://docs.helixops.ai/bin/Service-Management/Employee-Digital-Workplace/BMC-Helix-Digital-Workplace/dwp264/
+  local_path: digital_workplace/26.4/home.html
+  product: digital_workplace
+  version: '26.4'
+  document_type: concept
+  language: en
+  enabled: true
+  metadata: {}
+- source_id: bmc-itsm-26-4-home
+  title: BMC Helix ITSM 26.4
+  url: https://docs.helixops.ai/bin/Service-Management/IT-Service-Management/BMC-Helix-ITSM/itsm264/
+  local_path: itsm/26.4/home.html
+  product: itsm
+  version: '26.4'
+  document_type: concept
+  language: en
+  enabled: true
+  metadata: {}
 collections:
 - collection_id: bmc-cmdb-26-1
   root_url: https://docs.helixops.ai/bin/Service-Management/IT-Service-Management/BMC-Helix-CMDB/ac261/
@@ -424,6 +474,51 @@ collections:
   local_path_prefix: discovery/current/discovered
   product: discovery
   version: current
+  language: en
+  max_pages: 1500
+  request_delay_seconds: 0.25
+  enabled: true
+- collection_id: bmc-arsystem-26-4
+  root_url: https://docs.helixops.ai/bin/Service-Management/Innovation-Suite/BMC-Helix-Innovation-Suite/is264/
+  local_path_prefix: arsystem/26.4/discovered
+  product: arsystem
+  version: '26.4'
+  language: en
+  max_pages: 1500
+  request_delay_seconds: 0.25
+  enabled: true
+- collection_id: bmc-business-workflows-26-4
+  root_url: https://docs.helixops.ai/bin/Service-Management/Enterprise-Service-Management/BMC-Helix-Business-Workflows/bwf264/
+  local_path_prefix: business_workflows/26.4/discovered
+  product: business_workflows
+  version: '26.4'
+  language: en
+  max_pages: 1000
+  request_delay_seconds: 0.25
+  enabled: true
+- collection_id: bmc-cmdb-26-4
+  root_url: https://docs.helixops.ai/bin/Service-Management/IT-Service-Management/BMC-Helix-CMDB/ac264/
+  local_path_prefix: cmdb/26.4/discovered
+  product: cmdb
+  version: '26.4'
+  language: en
+  max_pages: 1000
+  request_delay_seconds: 0.25
+  enabled: true
+- collection_id: bmc-digital-workplace-26-4
+  root_url: https://docs.helixops.ai/bin/Service-Management/Employee-Digital-Workplace/BMC-Helix-Digital-Workplace/dwp264/
+  local_path_prefix: digital_workplace/26.4/discovered
+  product: digital_workplace
+  version: '26.4'
+  language: en
+  max_pages: 1500
+  request_delay_seconds: 0.25
+  enabled: true
+- collection_id: bmc-itsm-26-4
+  root_url: https://docs.helixops.ai/bin/Service-Management/IT-Service-Management/BMC-Helix-ITSM/itsm264/
+  local_path_prefix: itsm/26.4/discovered
+  product: itsm
+  version: '26.4'
   language: en
   max_pages: 1500
   request_delay_seconds: 0.25
