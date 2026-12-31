@@ -47,7 +47,7 @@ RERANKER_BATCH_SIZE = 4
 RERANKER_CPU_THREADS = max(1, min(8, os.cpu_count() or 1))
 RERANKER_TORCH_PACKAGE = "torch==2.14.0"
 RERANKER_TORCH_FIND_LINKS = "https://download.pytorch.org/whl/cpu/torch/"
-RERANKER_PACKAGES = ("transformers==5.16.1",)
+RERANKER_PACKAGES = ("transformers==5.25.0",)
 RERANKER_SERVICE_LOCK_TIMEOUT_SECONDS = 195.0
 RERANKER_MODEL_FILES = (
     "config.json",

@@ -45,7 +45,15 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           uvx pip-audit==2.10.1 --skip-editable .
-          uvx pip-audit==2.10.1 -r src/helix_mcp_knowledge/resources/requirements/ocr-component.txt
+          ocr_lock=src/helix_mcp_knowledge/resources/requirements/ocr-component.txt
+          ocr_args=()
+          # Temporary OCR-only exception. The worker blocks both ImageMath imports.
+          # Revert to the full audit on 2027-01-08 UTC or when the Pillow pin changes.
+          if [ "$(date -u +%Y%m%d)" -lt 20270108 ] && grep -Eq '^pillow==13[.]0[.]0[[:space:]]' "$ocr_lock"; then
+            echo "::warning::CVE-2026-137940 temporarily accepted for OCR Pillow 13.0.0 until 2027-01-08 UTC"
+            ocr_args+=(--ignore-vuln CVE-2026-137940)
+          fi
+          uvx pip-audit==2.10.1 "${ocr_args[@]}" -r "$ocr_lock"
           uvx pip-audit==2.10.1 --no-deps --disable-pip -r src/helix_mcp_knowledge/resources/requirements/reranker-component.txt
           uvx pip-audit==2.10.1 --no-deps --disable-pip -r requirements/reranker-audit.txt
           uvx pip-audit==2.10.1 --no-deps --disable-pip -r src/helix_mcp_knowledge/resources/requirements/semantic-component.txt

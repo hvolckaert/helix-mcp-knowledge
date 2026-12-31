@@ -43,8 +43,8 @@ SEMANTIC_TORCH_PACKAGE = "torch==2.14.0"
 SEMANTIC_TORCH_FIND_LINKS = "https://download.pytorch.org/whl/cpu/torch/"
 SEMANTIC_PACKAGES = (
     "qdrant-client==1.19.0",
-    "sentence-transformers==6.0.1",
-    "transformers==5.16.1",
+    "sentence-transformers==6.3.0",
+    "transformers==5.25.0",
 )
 ESTIMATED_INSTALL_BYTES = 5 * 1024 * 1024 * 1024
 ESTIMATED_ACTIVE_MEMORY_BYTES = 4 * 1024 * 1024 * 1024
