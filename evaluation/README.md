@@ -96,6 +96,60 @@ Do not tune on this baseline indefinitely. Record difficult cases, make a change
 for a stated hypothesis, then confirm it on a separate holdout set or with external
 tester evidence.
 
+### Comparing nDCG across reports
+
+Reports with `summary.ndcg_version = 2` use the requested cutoff for the ideal
+ranking. Count each relevant document once. Duplicate chunks consume a position,
+and only the first matching chunk earns gain for term-based judgments. Rank,
+recall and gain all ignore results beyond k.
+
+With A and B relevant, the fixed-cutoff behavior is as follows.
+
+| k | Returned | Legacy nDCG | v2 nDCG | v2 recall |
+|---:|---|---:|---:|---:|
+| 5 | A | 1.0000 | 0.6131 | 0.5 |
+| 5 | A, C | 0.6131 | 0.6131 | 0.5 |
+| 5 | A, A, B | 0.9197 | 0.9197 | 1.0 |
+| 5 | A, B | 1.0000 | 1.0000 | 1.0 |
+| 1 | A | 1.0000 | 1.0000 | 0.5 |
+
+Treat unversioned reports as legacy. Check each mode with multiple expected IDs
+and fewer results than `min(k, distinct expected IDs)`. A positive gain in such
+a list could inflate the score. Recompute from the original judgments and ranked
+IDs or rerun against the frozen index. Older aggregate reports alone lack enough
+information to reconstruct all ranks. Keep unverified legacy scores separate.
+The repository baseline and the repository-only
+[bilingual samples](https://github.com/hvolckaert/helix-mcp-knowledge/tree/main/evaluation/bilingual)
+use term judgments throughout. Their quality metrics were unchanged on replay.
+
+### Interpreting semantic execution
+
+`cases[].semantic` records the actual outcome by measured mode. A disabled
+lookup is intentional. An unavailable backend, embedding error or index error
+counts as degradation when lexical fallback is enabled. A completed lookup
+with zero candidates is `executed_empty`. For `executed`, counts show candidates
+before and after SQLite authorization and metadata filters, before fusion and
+ranking. For example, `executed (2 → 0)` means both candidates were filtered.
+
+Example from a two-query test with a simulated index failure followed by a
+successful empty lookup. Warmup calls are excluded.
+
+| Mode | Requested | Executed | Empty | Degraded | Reasons |
+|---|---:|---:|---:|---:|---|
+| lexical | 0 | 0 | 0 | 0 | — |
+| baseline | 2 | 1 | 1 | 1 | index_error (1) |
+| reranked | 2 | 2 | 2 | 0 | — |
+
+The first query hit through fallback and the second missed. The operational
+`summary.quality.baseline` hit rate was 1/2. The single pair in
+`summary.executed_pairs` had zero hits. This subset can be biased.
+`hybrid_hits`, `hybrid_mrr` and `improved` in the summary are null unless every
+baseline lookup executed. Consumers of the former baseline aliases should read
+`summary.quality.baseline` and `cases[].baseline_rank` for service performance.
+Check `summary.semantic` for each mode independently of reranker application.
+The semantic diagnostics contain only statuses and counts. JSON case records
+still include input queries, so review them before sharing.
+
 ## Resource-light fictional first-query case
 
 The repository-only

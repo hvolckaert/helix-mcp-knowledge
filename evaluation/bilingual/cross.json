@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "name": "Translated query probe with unchanged literal control",
+  "description": "Same expected evidence as the synthetic baseline, only questions changed.",
+  "cases": [
+    {
+      "case_id": "cross-exact-en-001",
+      "name": "Exact recovery lock",
+      "category": "exact",
+      "difficulty": "easy",
+      "language": "en",
+      "query": "quartz-lock",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "quartz-lock"
+      ]
+    },
+    {
+      "case_id": "cross-concept-en-001",
+      "name": "Prevent duplicate imported nodes",
+      "category": "concept",
+      "difficulty": "medium",
+      "language": "es",
+      "query": "¿Cómo se evitan nodos duplicados durante la importación?",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "canonical identity",
+        "amber quarantine queue"
+      ]
+    },
+    {
+      "case_id": "cross-procedure-en-001",
+      "name": "Respond to repeated drift",
+      "category": "procedure",
+      "difficulty": "medium",
+      "language": "es",
+      "query": "¿Qué debe hacer el operador si se repiten los desajustes de deriva?",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "pause imports",
+        "rebuild the mapping cache"
+      ]
+    },
+    {
+      "case_id": "cross-procedure-en-002",
+      "name": "Pre-upgrade evidence",
+      "category": "procedure",
+      "difficulty": "easy",
+      "language": "es",
+      "query": "¿Qué debe exportarse y verificarse antes de actualizar?",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "horizon manifest",
+        "violet signature"
+      ]
+    },
+    {
+      "case_id": "cross-version-en-001",
+      "name": "Release-specific bridge behavior",
+      "category": "version",
+      "difficulty": "hard",
+      "language": "es",
+      "query": "¿Cuándo usa la versión 7.4 el modo puente?",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "release 7.4",
+        "cobalt envelope"
+      ]
+    },
+    {
+      "case_id": "cross-compatibility-en-001",
+      "name": "Direct mode prerequisite",
+      "category": "compatibility",
+      "difficulty": "medium",
+      "language": "es",
+      "query": "¿Qué se exige para admitir el modo directo?",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "every collector",
+        "7.4 wire format"
+      ]
+    },
+    {
+      "case_id": "cross-exact-en-002",
+      "name": "Recovery window start",
+      "category": "exact",
+      "difficulty": "easy",
+      "language": "es",
+      "query": "¿A qué hora comienza la ventana de recuperación segura?",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "02:15 utc",
+        "twenty minutes"
+      ]
+    },
+    {
+      "case_id": "cross-multilingual-es-001",
+      "name": "Aprobación de corrección masiva",
+      "category": "multilingual",
+      "difficulty": "medium",
+      "language": "en",
+      "query": "How many reviewers must approve a bulk correction?",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "dos revisores ficticios",
+        "motivo declarado"
+      ]
+    },
+    {
+      "case_id": "cross-concept-en-002",
+      "name": "Optional vector cost decision",
+      "category": "concept",
+      "difficulty": "hard",
+      "language": "es",
+      "query": "¿Cuándo se debe activar la etapa vectorial opcional?",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "180 units",
+        "measured retrieval improvement"
+      ]
+    },
+    {
+      "case_id": "cross-procedure-en-003",
+      "name": "Post-upgrade validation",
+      "category": "procedure",
+      "difficulty": "medium",
+      "language": "es",
+      "query": "¿Qué prueba se realiza antes de restablecer el tráfico normal?",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "northbound echo test",
+        "normal traffic"
+      ]
+    }
+  ]
+}
