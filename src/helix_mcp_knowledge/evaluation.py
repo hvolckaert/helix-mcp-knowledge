@@ -329,6 +329,7 @@ def evaluate_retrieval(
         "cases": results,
         "summary": {
             "total": len(results),
+            "ndcg_version": 2,
             "top_k": cases[0].request.top_k if cases else None,
             "lexical_hits": sum(rank is not None for rank in lexical_ranks),
             "hybrid_hits": sum(rank is not None for rank in baseline_ranks),
@@ -446,6 +447,7 @@ def render_evaluation_markdown(report: dict[str, object]) -> str:
     lines.extend(
         [
             f"- Cases: `{summary['total']}`",
+            f"- nDCG@k version: `{summary.get('ndcg_version', 'legacy')}`",
             f"- Top-k: `{summary['top_k']}`",
             "",
             "## Aggregate quality",
@@ -614,7 +616,7 @@ def _search_with_modes(
 
 
 def _expected_rank(response: SearchResponse, case: EvaluationCase) -> int | None:
-    for rank, result in enumerate(response.results, start=1):
+    for rank, result in enumerate(response.results[: case.request.top_k], start=1):
         if _matches_expected(result, case):
             return rank
     return None
@@ -642,20 +644,21 @@ def _matches_expected(result: SearchResult, case: EvaluationCase) -> bool:
 
 
 def _recall_at_k(response: SearchResponse, case: EvaluationCase) -> float:
+    results = response.results[: case.request.top_k]
     if case.expected_document_ids:
         found = {
             result.document_id
-            for result in response.results
+            for result in results
             if result.document_id in case.expected_document_ids
         }
         return round(len(found) / len(case.expected_document_ids), 4)
-    return 1.0 if any(_matches_expected(result, case) for result in response.results) else 0.0
+    return 1.0 if any(_matches_expected(result, case) for result in results) else 0.0
 
 
 def _ndcg_at_k(response: SearchResponse, case: EvaluationCase) -> float:
     seen_documents: set[str] = set()
     relevance: list[int] = []
-    for result in response.results:
+    for result in response.results[: case.request.top_k]:
         if case.expected_document_ids:
             relevant = result.document_id in case.expected_document_ids
         else:
@@ -670,7 +673,8 @@ def _ndcg_at_k(response: SearchResponse, case: EvaluationCase) -> float:
         relevance.append(1 if relevant else 0)
     dcg = sum(value / math.log2(rank + 1) for rank, value in enumerate(relevance, start=1))
     relevant_count = len(case.expected_document_ids) if case.expected_document_ids else 1
-    ideal_hits = min(relevant_count, len(response.results))
+    # Missing positions contribute zero gain without shortening the ideal ranking.
+    ideal_hits = min(relevant_count, case.request.top_k)
     ideal_dcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, ideal_hits + 1))
     return round(dcg / ideal_dcg, 4) if ideal_dcg else 0.0
 

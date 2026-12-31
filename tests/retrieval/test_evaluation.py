@@ -6,11 +6,16 @@ import pytest
 
 from helix_mcp_knowledge.errors import ConfigurationError
 from helix_mcp_knowledge.evaluation import (
+    EvaluationCase,
+    _expected_rank,
+    _ndcg_at_k,
+    _recall_at_k,
     evaluate_retrieval,
     load_evaluation_cases,
     load_evaluation_dataset,
     render_evaluation_markdown,
 )
+from helix_mcp_knowledge.models.search import SearchRequest
 
 
 class FakeEngine:
@@ -488,3 +493,86 @@ def test_versioned_dataset_rejects_unknown_schema_and_difficulty(tmp_path: Path)
     )
     with pytest.raises(ConfigurationError, match="difficulty must be easy, medium, or hard"):
         load_evaluation_dataset(dataset, top_k=5)
+
+
+@pytest.mark.parametrize(
+    ("k", "ids", "ndcg", "recall", "rank"),
+    [
+        (5, "A", 0.6131, 0.5, 1),
+        (5, "AC", 0.6131, 0.5, 1),
+        (5, "AB", 1.0, 1.0, 1),
+        (1, "A", 1.0, 0.5, 1),
+        (5, "", 0.0, 0.0, None),
+        (5, "CA", 0.3869, 0.5, 2),
+        (5, "AA", 0.6131, 0.5, 1),
+        (5, "AAB", 0.9197, 1.0, 1),
+        (5, "C", 0.0, 0.0, None),
+        (1, "AB", 1.0, 0.5, 1),
+        (1, "CA", 0.0, 0.0, None),
+    ],
+)
+def test_document_metrics_use_requested_cutoff(k, ids, ndcg, recall, rank):
+    case = EvaluationCase("multi", "multi", SearchRequest(query="orion", top_k=k), {"A", "B"}, [])
+    response = SimpleNamespace(
+        results=[SimpleNamespace(document_id=i, title="", heading_path=[], text="") for i in ids]
+    )
+    actual = _ndcg_at_k(response, case)
+    assert 0 <= actual <= 1
+    assert actual == ndcg
+    assert _recall_at_k(response, case) == recall
+    assert _expected_rank(response, case) == rank
+
+
+@pytest.mark.parametrize(
+    ("texts", "ndcg"),
+    [
+        (["amber queue", "amber queue"], 1.0),
+        (["other", "amber queue"], 0.6309),
+        (["amber", "queue"], 0.0),
+        (["other", "other", "amber queue"], 0.0),
+    ],
+)
+def test_term_evidence_scores_only_first_matching_chunk(texts, ndcg):
+    case = EvaluationCase(
+        "terms", "terms", SearchRequest(query="orion", top_k=2), set(), ["amber", "queue"]
+    )
+    response = SimpleNamespace(
+        results=[
+            SimpleNamespace(document_id=str(i), title="", heading_path=[], text=text)
+            for i, text in enumerate(texts)
+        ]
+    )
+    assert _ndcg_at_k(response, case) == ndcg
+    assert _recall_at_k(response, case) == float(ndcg > 0)
+
+
+def test_short_document_lists_reach_report_and_slices(tmp_path, app):
+    path = tmp_path / "multi.json"
+    cases = [
+        {
+            "query": query,
+            "category": "procedure",
+            "language": "en",
+            "source_scope": "bmc_official",
+            "expected_document_ids": ["doc_official", "missing"],
+        }
+        for query in ("reconciliation", "nothingmatches")
+    ]
+    path.write_text(json.dumps(cases), encoding="utf-8")
+    report = evaluate_retrieval(app.search_engine, load_evaluation_dataset(path, top_k=5))
+    assert [row["lexical_ndcg_at_k"] for row in report["cases"]] == [0.6131, 0.0]
+    summary = report["summary"]
+    quality = summary["quality"]
+    assert quality["lexical"] == quality["baseline"]
+    assert quality["lexical"]["ndcg_at_k"] == round(0.6131 / 2, 4)
+    assert quality["lexical"]["recall_at_k"] == 0.25
+    assert quality["lexical"]["mrr"] == 0.5
+    assert quality["reranked"] is None
+    for field, label in (
+        ("category", "procedure"),
+        ("language", "en"),
+        ("difficulty", "unspecified"),
+    ):
+        assert summary["slices"][field][label]["quality"] == quality
+    assert summary["ndcg_version"] == 2
+    assert "nDCG@k version: `2`" in render_evaluation_markdown(report)
