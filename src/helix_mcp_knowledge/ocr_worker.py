@@ -11,7 +11,17 @@ MAX_IMAGE_PIXELS = 25_000_000
 MAX_TEXT_CHARACTERS_PER_PAGE = 100_000
 
 
+def _block_image_math() -> None:
+    """Fail closed before third-party imports in the isolated OCR process."""
+    # Pillow is required by RapidOCR, but this worker never needs ImageMath.
+    for name in ("PIL.ImageMath", "PIL._imagingmath"):
+        if sys.modules.get(name) is not None:
+            raise RuntimeError(f"OCR cannot start with {name} already loaded")
+        sys.modules[name] = None
+
+
 def self_test() -> None:
+    _block_image_math()
     import onnxruntime  # noqa: F401
     import pypdfium2  # noqa: F401
     from rapidocr import RapidOCR
@@ -20,6 +30,7 @@ def self_test() -> None:
 
 
 def extract(pdf_path: Path, pages: list[int], dpi: int, min_confidence: float) -> dict:
+    _block_image_math()
     import numpy as np
     import pypdfium2 as pdfium
     from rapidocr import RapidOCR
