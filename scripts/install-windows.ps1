@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version = '1.31.9',
+    [string]$Version = '1.31.10',
 
     [string]$Repository = 'hvolckaert/helix-mcp-knowledge',
 

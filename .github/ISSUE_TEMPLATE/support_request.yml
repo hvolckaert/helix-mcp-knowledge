@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Helix MCP Knowledge version
-      placeholder: "For example: 1.31.9"
+      placeholder: "For example: 1.31.10"
     validations:
       required: true
   - type: dropdown
