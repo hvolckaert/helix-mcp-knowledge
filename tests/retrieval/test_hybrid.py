@@ -1,9 +1,18 @@
+import json
 from dataclasses import dataclass
 
-from helix_mcp_knowledge.errors import SemanticBackendError
+import pytest
+
+from helix_mcp_knowledge.errors import SearchValidationError, SemanticBackendError
+from helix_mcp_knowledge.evaluation import (
+    EvaluationCase,
+    evaluate_retrieval,
+    render_evaluation_markdown,
+)
 from helix_mcp_knowledge.models.search import SearchRequest
 from helix_mcp_knowledge.models.source import SourceScope
 from helix_mcp_knowledge.retrieval.fusion import FusedCandidate, fuse_rankings
+from helix_mcp_knowledge.retrieval.reranker import RerankScore
 from helix_mcp_knowledge.retrieval.search_engine import SearchEngine
 from helix_mcp_knowledge.storage.vectors import SemanticCandidate
 
@@ -72,46 +81,195 @@ def test_semantic_candidates_are_revalidated_by_sqlite_project_filter(app) -> No
     assert response.results[0].match.semantic is True
 
 
-def test_semantic_failure_falls_back_when_lexical_search_is_enabled(app) -> None:
-    app.config.retrieval.semantic.enabled = True
+class FailingIndex(FakeVectorIndex):
+    def search(self, vector, **kwargs):
+        raise SemanticBackendError("private backend details")
+
+
+class EmptyIndex(FakeVectorIndex):
+    def search(self, vector, **kwargs):
+        return []
+
+
+class InvalidEmbedder(FakeEmbedder):
+    def encode(self, texts):
+        return []
+
+
+@pytest.mark.parametrize(
+    ("embedder", "index", "status", "error"),
+    [
+        (None, FakeVectorIndex(), "unavailable", SearchValidationError),
+        (FakeEmbedder(), None, "unavailable", SearchValidationError),
+        (FailingEmbedder(), FakeVectorIndex(), "embedding_error", SemanticBackendError),
+        (FakeEmbedder(), FailingIndex(), "index_error", SemanticBackendError),
+    ],
+)
+def test_semantic_fallback_keeps_scope_and_requires_lexical(app, embedder, index, status, error):
     engine = SearchEngine(
         app.database,
         app.config,
         app.catalog,
         app.project_context,
-        embedder=FailingEmbedder(),
+        embedder=embedder,
+        vector_index=index,
+    )
+    app.config.retrieval.semantic.enabled = True
+    request = SearchRequest(
+        query="reconciliation",
+        project_id="example_project",
+        product="cmdb",
+        version="26.1",
+        source_scope=SourceScope.PROJECT,
+    )
+    response, execution = engine.search_with_diagnostics(request, semantic_enabled=True)
+    assert execution.status == status
+    assert [item.chunk_id for item in response.results] == ["chk_example_project"]
+    assert response == engine.search(request)
+    assert set(response.model_dump()) == {"query", "results", "context"}
+    for change in (
+        {"version": "25.1"},
+        {"source_scope": SourceScope.BMC_OFFICIAL},
+        {"product": "itsm"},
+    ):
+        assert not engine.search(request.model_copy(update=change)).results
+    app.config.retrieval.lexical.enabled = False
+    with pytest.raises(error):
+        engine.search(request)
+
+
+@pytest.mark.parametrize("lexical", [True, False])
+@pytest.mark.parametrize(
+    ("index", "scope", "status", "before", "after"),
+    [
+        (EmptyIndex(), SourceScope.PROJECT, "executed_empty", 0, 0),
+        (FakeVectorIndex(), SourceScope.BMC_OFFICIAL, "executed", 2, 0),
+        (FakeVectorIndex(), SourceScope.PROJECT, "executed", 2, 1),
+    ],
+)
+def test_semantic_counts_precede_fusion(app, lexical, index, scope, status, before, after):
+    app.config.retrieval.lexical.enabled = lexical
+    engine = SearchEngine(
+        app.database,
+        app.config,
+        app.catalog,
+        app.project_context,
+        embedder=FakeEmbedder(),
+        vector_index=index,
+    )
+    request = SearchRequest(
+        query="NoLexicalMatchExpected", project_id="example_project", source_scope=scope
+    )
+    response, execution = engine.search_with_diagnostics(request, semantic_enabled=True)
+    assert execution.status == status
+    assert execution.candidates_before_filters == before
+    assert execution.candidates_after_filters == after
+    assert len(response.results) == after
+
+
+def _case(query):
+    return EvaluationCase(query, query, SearchRequest(query=query), {"doc_official"}, [])
+
+
+def test_invalid_embedding_still_raises_without_changing_configuration(app):
+    app.config.retrieval.semantic.enabled = True
+    app.config.retrieval.reranker.enabled = True
+    engine = SearchEngine(
+        app.database,
+        app.config,
+        app.catalog,
+        app.project_context,
+        embedder=InvalidEmbedder(),
         vector_index=FakeVectorIndex(),
     )
-
-    candidates = engine._semantic_candidates(
-        SearchRequest(query="reconciliation"),
-        project_id=None,
-        product_id="cmdb",
-        version="26.1",
-        limit=10,
-    )
-
-    assert candidates == []
+    with pytest.raises(SearchValidationError, match="one query vector"):
+        evaluate_retrieval(engine, [_case("reconciliation")])
+    assert app.config.retrieval.semantic.enabled
+    assert app.config.retrieval.reranker.enabled
 
 
-def test_missing_semantic_backend_falls_back_when_lexical_search_is_enabled(app) -> None:
+def test_empty_index_is_a_valid_hybrid_measurement(app):
     app.config.retrieval.semantic.enabled = True
     engine = SearchEngine(
         app.database,
         app.config,
         app.catalog,
         app.project_context,
+        embedder=FakeEmbedder(),
+        vector_index=EmptyIndex(),
     )
+    report = evaluate_retrieval(engine, [_case("nothingmatches")])
+    summary = report["summary"]
+    assert summary["semantic"]["baseline"]["comparison_valid"]
+    assert summary["hybrid_hits"] == 0
+    assert summary["hybrid_mrr"] == 0.0
+    assert summary["executed_pairs"]["total"] == 1
+    assert "Full hybrid comparison unavailable" not in render_evaluation_markdown(report)
 
-    candidates = engine._semantic_candidates(
-        SearchRequest(query="reconciliation"),
-        project_id=None,
-        product_id="cmdb",
-        version="26.1",
-        limit=10,
+
+def test_unavailable_semantics_do_not_publish_hybrid_quality(app):
+    app.config.retrieval.semantic.enabled = True
+    report = evaluate_retrieval(app.search_engine, [_case("reconciliation")])
+    summary = report["summary"]
+    assert summary["semantic"]["baseline"]["reasons"] == {"unavailable": 1}
+    assert summary["quality"]["baseline"]["hits"] == 1
+    assert summary["hybrid_hits"] is summary["hybrid_mrr"] is summary["improved"] is None
+    assert report["cases"][0]["hybrid_rank"] is None
+    assert "Full hybrid comparison unavailable" in render_evaluation_markdown(report)
+
+
+def test_partial_evaluation_isolates_warmup_and_modes(app):
+    class IntermittentIndex(EmptyIndex):
+        calls = 0
+
+        def search(self, vector, **kwargs):
+            self.calls += 1
+            if self.calls in (1, 3):  # baseline warmup and first measurement
+                raise SemanticBackendError("private backend details")
+            return []
+
+    class Reranker:
+        def rerank(self, *, query, candidates):
+            return [RerankScore(item.chunk_id, 1.0) for item in candidates]
+
+    app.config.retrieval.semantic.enabled = True
+    engine = SearchEngine(
+        app.database,
+        app.config,
+        app.catalog,
+        app.project_context,
+        embedder=FakeEmbedder(),
+        vector_index=IntermittentIndex(),
+        reranker=Reranker(),
     )
-
-    assert candidates == []
+    report = evaluate_retrieval(engine, [_case("reconciliation"), _case("nothingmatches")])
+    summary = report["summary"]
+    first, second = report["cases"]
+    assert first["semantic"]["lexical"]["status"] == "disabled"
+    assert first["semantic"]["baseline"]["status"] == "index_error"
+    assert second["semantic"]["baseline"]["status"] == "executed_empty"
+    assert summary["semantic"]["lexical"]["requested"] == 0
+    assert summary["semantic"]["baseline"] == {
+        "requested": 2,
+        "executed": 1,
+        "empty": 1,
+        "degraded": 1,
+        "reasons": {"index_error": 1},
+        "comparison_valid": False,
+    }
+    assert summary["semantic"]["reranked"]["executed"] == 2
+    assert summary["reranker"]["comparison_valid"]
+    assert summary["quality"]["baseline"]["hit_rate_at_k"] == 0.5
+    assert summary["hybrid_mrr"] is None
+    assert summary["executed_pairs"]["total"] == 1
+    assert summary["executed_pairs"]["baseline"]["mrr"] == 0.0
+    assert summary["executed_pairs"]["lexical"]["mrr"] == 0.0
+    assert "private backend details" not in json.dumps(report)
+    markdown = render_evaluation_markdown(report)
+    assert "| baseline | 2 | 1 | 1 | 1 | index_error (1) |" in markdown
+    assert "executed_empty" in markdown
+    assert "Executed pairs only (1/2)" in markdown
+    assert not app.config.retrieval.reranker.enabled
 
 
 def _candidate(chunk_id: str, score: float) -> FusedCandidate:

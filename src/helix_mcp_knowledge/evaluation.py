@@ -5,14 +5,15 @@ from __future__ import annotations
 import json
 import math
 import time
+from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
 
 from .errors import ConfigurationError
 from .models.search import SearchRequest, SearchResponse, SearchResult
-from .retrieval.search_engine import SearchEngine
+from .retrieval.search_engine import SearchEngine, SemanticExecution
 
 _EVALUATION_MODES = ("lexical", "baseline", "reranked")
 _EVALUATION_SCHEMA_VERSION = 1
@@ -182,7 +183,7 @@ def evaluate_retrieval(
 ) -> dict[str, object]:
     """Compare lexical, configured baseline, and optional reranked retrieval.
 
-    Existing lexical/hybrid fields are retained for callers of the original evaluator.
+    Hybrid metrics require a completed semantic lookup for every measured baseline.
     The baseline/reranked comparison is independent of whether semantic retrieval is
     enabled, which permits lightweight reranker evaluation without a vector backend.
     """
@@ -210,7 +211,7 @@ def evaluate_retrieval(
     for case_index, case in enumerate(cases):
         offset = case_index % len(measured_modes)
         measurement_order = (*measured_modes[offset:], *measured_modes[:offset])
-        measured: dict[str, tuple[SearchResponse, float]] = {}
+        measured: dict[str, tuple[SearchResponse, SemanticExecution, float]] = {}
         for mode in measurement_order:
             measured[mode] = _timed_mode_search(
                 clock,
@@ -219,10 +220,10 @@ def evaluate_retrieval(
                 mode=mode,
                 semantic_enabled=semantic_enabled,
             )
-        lexical, lexical_latency_ms = measured["lexical"]
-        baseline, baseline_latency_ms = measured["baseline"]
+        lexical, _, lexical_latency_ms = measured["lexical"]
+        baseline, baseline_execution, baseline_latency_ms = measured["baseline"]
         if reranker_comparison_available:
-            reranked, reranked_latency_ms = measured["reranked"]
+            reranked, _, reranked_latency_ms = measured["reranked"]
             reranked_result_count = _reranked_result_count(reranked)
             returned_result_count = len(reranked.results)
             reranker_case_valid = (
@@ -260,10 +261,15 @@ def evaluate_retrieval(
                 "difficulty": case.difficulty,
                 "language": case.language,
                 "lexical_rank": lexical_rank,
-                # ``hybrid`` remains the configured non-reranked baseline for compatibility.
-                "hybrid_rank": baseline_rank,
-                "improved": baseline_rank is not None
-                and (lexical_rank is None or baseline_rank < lexical_rank),
+                "semantic": {mode: asdict(measured[mode][1]) for mode in measured_modes},
+                "hybrid_comparison_valid": baseline_execution.executed,
+                "hybrid_rank": baseline_rank if baseline_execution.executed else None,
+                "improved": (
+                    baseline_rank is not None
+                    and (lexical_rank is None or baseline_rank < lexical_rank)
+                    if baseline_execution.executed
+                    else None
+                ),
                 "baseline_rank": baseline_rank,
                 "reranked_rank": reranked_rank,
                 "reranker_comparison_valid": reranker_case_valid,
@@ -325,16 +331,28 @@ def evaluate_retrieval(
         "baseline": _quality_metrics(results, "baseline"),
         "reranked": (_quality_metrics(results, "reranked") if reranker_comparison_valid else None),
     }
+    semantic = {mode: _semantic_summary(results, mode) for mode in measured_modes}
+    hybrid_valid = semantic["baseline"]["comparison_valid"]
+    executed_pairs = [item for item in results if item["hybrid_comparison_valid"]]
     report: dict[str, object] = {
         "cases": results,
         "summary": {
             "total": len(results),
+            "ndcg_version": 2,
             "top_k": cases[0].request.top_k if cases else None,
             "lexical_hits": sum(rank is not None for rank in lexical_ranks),
-            "hybrid_hits": sum(rank is not None for rank in baseline_ranks),
-            "improved": sum(bool(item["improved"]) for item in results),
+            "semantic": semantic,
+            "executed_pairs": {
+                "total": len(executed_pairs),
+                "lexical": _quality_metrics(executed_pairs, "lexical") if executed_pairs else None,
+                "baseline": _quality_metrics(executed_pairs, "baseline")
+                if executed_pairs
+                else None,
+            },
+            "hybrid_hits": quality["baseline"]["hits"] if hybrid_valid else None,
+            "improved": sum(bool(item["improved"]) for item in results) if hybrid_valid else None,
             "lexical_mrr": _mrr(lexical_ranks),
-            "hybrid_mrr": _mrr(baseline_ranks),
+            "hybrid_mrr": _mrr(baseline_ranks) if hybrid_valid else None,
             "reranker": {
                 "semantic_enabled": semantic_enabled,
                 "backend_present": reranker_backend_present,
@@ -446,6 +464,7 @@ def render_evaluation_markdown(report: dict[str, object]) -> str:
     lines.extend(
         [
             f"- Cases: `{summary['total']}`",
+            f"- nDCG@k version: `{summary.get('ndcg_version', 'legacy')}`",
             f"- Top-k: `{summary['top_k']}`",
             "",
             "## Aggregate quality",
@@ -476,14 +495,46 @@ def render_evaluation_markdown(report: dict[str, object]) -> str:
         cells.extend([_format_metric(timing["p50"]), _format_metric(timing["p95"])])
         lines.append("| " + " | ".join(cells) + " |")
 
+    semantic = summary.get("semantic")
+    if semantic:
+        lines.extend(
+            [
+                "",
+                "## Semantic execution",
+                "",
+                "Baseline quality includes lexical fallback. Empty lookups count as executed.",
+                "",
+                "| Mode | Requested | Executed | Empty | Degraded | Reasons |",
+                "|---|---:|---:|---:|---:|---|",
+            ]
+        )
+        for mode, counts in semantic.items():
+            reasons = ", ".join(f"{key} ({n})" for key, n in counts["reasons"].items())
+            lines.append(
+                f"| {mode} | {counts['requested']} | {counts['executed']} | "
+                f"{counts['empty']} | {counts['degraded']} | {reasons or '—'} |"
+            )
+        if not semantic["baseline"]["comparison_valid"]:
+            lines.extend(["", "Full hybrid comparison unavailable."])
+            pairs = summary["executed_pairs"]
+            if pairs["total"]:
+                lines.extend(
+                    [
+                        "",
+                        f"Executed pairs only ({pairs['total']}/{summary['total']}) "
+                        f"have lexical MRR {_format_metric(pairs['lexical']['mrr'])} "
+                        f"and hybrid MRR {_format_metric(pairs['baseline']['mrr'])}.",
+                    ]
+                )
+
     lines.extend(
         [
             "",
             "## Cases",
             "",
             "| Case | Category | Difficulty | Language | Lexical rank | "
-            "Baseline rank | Reranked rank |",
-            "|---|---|---|---|---:|---:|---:|",
+            "Baseline rank | Reranked rank | Semantic baseline | Semantic reranked |",
+            "|---|---|---|---|---:|---:|---:|---|---|",
         ]
     )
     cases = report["cases"]
@@ -501,6 +552,8 @@ def render_evaluation_markdown(report: dict[str, object]) -> str:
                     _format_rank(case["lexical_rank"]),
                     _format_rank(case["baseline_rank"]),
                     _format_rank(case["reranked_rank"]),
+                    _format_execution(case.get("semantic", {}).get("baseline")),
+                    _format_execution(case.get("semantic", {}).get("reranked")),
                 ]
             )
             + " |"
@@ -549,15 +602,15 @@ def _timed_mode_search(
     *,
     mode: str,
     semantic_enabled: bool,
-) -> tuple[SearchResponse, float]:
+) -> tuple[SearchResponse, SemanticExecution, float]:
     started = timer()
-    response = _search_mode(
+    response, execution = _search_mode(
         engine,
         request,
         mode=mode,
         semantic_enabled=semantic_enabled,
     )
-    return response, round(max(0.0, timer() - started) * 1000, 3)
+    return response, execution, round(max(0.0, timer() - started) * 1000, 3)
 
 
 def _search_mode(
@@ -566,55 +619,36 @@ def _search_mode(
     *,
     mode: str,
     semantic_enabled: bool,
-) -> SearchResponse:
-    if mode == "lexical":
-        return _search_with_modes(
-            engine,
-            request,
-            semantic_enabled=False,
-            reranker_enabled=False,
-        )
-    if mode == "baseline":
-        return _search_with_modes(
-            engine,
-            request,
-            semantic_enabled=semantic_enabled,
-            reranker_enabled=False,
-        )
-    if mode == "reranked":
-        return _search_with_modes(
-            engine,
-            request,
-            semantic_enabled=semantic_enabled,
-            reranker_enabled=True,
-        )
-    raise ValueError(f"unknown evaluation mode: {mode}")
+) -> tuple[SearchResponse, SemanticExecution]:
+    return engine.search_with_diagnostics(
+        request,
+        semantic_enabled=semantic_enabled and mode != "lexical",
+        reranker_enabled=mode == "reranked",
+    )
 
 
-def _search_with_modes(
-    engine: SearchEngine,
-    request: SearchRequest,
-    *,
-    semantic_enabled: bool,
-    reranker_enabled: bool,
-) -> SearchResponse:
-    semantic = engine.config.retrieval.semantic
-    reranker = getattr(engine.config.retrieval, "reranker", None)
-    previous_semantic = semantic.enabled
-    previous_reranker = reranker.enabled if reranker is not None else None
-    semantic.enabled = semantic_enabled
-    if reranker is not None:
-        reranker.enabled = reranker_enabled
-    try:
-        return engine.search(request, reranker_enabled=reranker_enabled)
-    finally:
-        semantic.enabled = previous_semantic
-        if reranker is not None:
-            reranker.enabled = previous_reranker
+def _semantic_summary(results: list[dict], mode: str) -> dict:
+    statuses = Counter(item["semantic"][mode]["status"] for item in results)
+    requested = len(results) - statuses["disabled"]
+    empty = statuses["executed_empty"]
+    executed = statuses["executed"] + empty
+    failures = {
+        name: statuses[name]
+        for name in ("unavailable", "embedding_error", "index_error")
+        if statuses[name]
+    }
+    return {
+        "requested": requested,
+        "executed": executed,
+        "empty": empty,
+        "degraded": requested - executed,
+        "reasons": failures,
+        "comparison_valid": bool(results) and executed == len(results),
+    }
 
 
 def _expected_rank(response: SearchResponse, case: EvaluationCase) -> int | None:
-    for rank, result in enumerate(response.results, start=1):
+    for rank, result in enumerate(response.results[: case.request.top_k], start=1):
         if _matches_expected(result, case):
             return rank
     return None
@@ -642,20 +676,21 @@ def _matches_expected(result: SearchResult, case: EvaluationCase) -> bool:
 
 
 def _recall_at_k(response: SearchResponse, case: EvaluationCase) -> float:
+    results = response.results[: case.request.top_k]
     if case.expected_document_ids:
         found = {
             result.document_id
-            for result in response.results
+            for result in results
             if result.document_id in case.expected_document_ids
         }
         return round(len(found) / len(case.expected_document_ids), 4)
-    return 1.0 if any(_matches_expected(result, case) for result in response.results) else 0.0
+    return 1.0 if any(_matches_expected(result, case) for result in results) else 0.0
 
 
 def _ndcg_at_k(response: SearchResponse, case: EvaluationCase) -> float:
     seen_documents: set[str] = set()
     relevance: list[int] = []
-    for result in response.results:
+    for result in response.results[: case.request.top_k]:
         if case.expected_document_ids:
             relevant = result.document_id in case.expected_document_ids
         else:
@@ -670,7 +705,8 @@ def _ndcg_at_k(response: SearchResponse, case: EvaluationCase) -> float:
         relevance.append(1 if relevant else 0)
     dcg = sum(value / math.log2(rank + 1) for rank, value in enumerate(relevance, start=1))
     relevant_count = len(case.expected_document_ids) if case.expected_document_ids else 1
-    ideal_hits = min(relevant_count, len(response.results))
+    # Missing positions contribute zero gain without shortening the ideal ranking.
+    ideal_hits = min(relevant_count, case.request.top_k)
     ideal_dcg = sum(1.0 / math.log2(rank + 1) for rank in range(1, ideal_hits + 1))
     return round(dcg / ideal_dcg, 4) if ideal_dcg else 0.0
 
@@ -754,6 +790,17 @@ def _format_metric(value: object) -> str:
     if isinstance(value, float):
         return f"{value:.4f}".rstrip("0").rstrip(".")
     return str(value)
+
+
+def _format_execution(execution: dict | None) -> str:
+    if execution is None:
+        return "—"
+    if execution["status"] == "executed":
+        return (
+            f"executed ({execution['candidates_before_filters']} → "
+            f"{execution['candidates_after_filters']})"
+        )
+    return execution["status"]
 
 
 def _format_rank(value: object) -> str:

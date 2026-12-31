@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "name": "Paired domain probe",
+  "description": "Fictional items intentionally aligned with the documented glossary.",
+  "cases": [
+    {
+      "case_id": "en-1",
+      "query": "Which job merges duplicate configuration items?",
+      "category": "synthetic-domain",
+      "language": "en",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "procedure amber"
+      ]
+    },
+    {
+      "case_id": "es-1",
+      "query": "¿Qué trabajo fusiona elementos de configuración duplicados?",
+      "category": "synthetic-domain",
+      "language": "es",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "procedure amber"
+      ]
+    },
+    {
+      "case_id": "en-2",
+      "query": "What determines the priority of an incident when urgency changes?",
+      "category": "synthetic-domain",
+      "language": "en",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "table blue"
+      ]
+    },
+    {
+      "case_id": "es-2",
+      "query": "¿Qué determina la prioridad de una incidencia cuando cambia la urgencia?",
+      "category": "synthetic-domain",
+      "language": "es",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "table blue"
+      ]
+    },
+    {
+      "case_id": "en-3",
+      "query": "How does browser language affect the localized fields on a form?",
+      "category": "synthetic-domain",
+      "language": "en",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "layout green"
+      ]
+    },
+    {
+      "case_id": "es-3",
+      "query": "¿Cómo afecta el idioma del navegador a los campos localizados en un formulario?",
+      "category": "synthetic-domain",
+      "language": "es",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "layout green"
+      ]
+    },
+    {
+      "case_id": "en-4",
+      "query": "When does a form change require refreshing the metadata cache?",
+      "category": "synthetic-domain",
+      "language": "en",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "action violet"
+      ]
+    },
+    {
+      "case_id": "es-4",
+      "query": "¿Cuándo hay que actualizar la caché de metadatos tras un cambio de formulario?",
+      "category": "synthetic-domain",
+      "language": "es",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "action violet"
+      ]
+    },
+    {
+      "case_id": "en-5",
+      "query": "Where is normalization status for assets in a dataset checked?",
+      "category": "synthetic-domain",
+      "language": "en",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "report copper"
+      ]
+    },
+    {
+      "case_id": "es-5",
+      "query": "¿Dónde se comprueba el estado de normalización de los activos de un conjunto de datos?",
+      "category": "synthetic-domain",
+      "language": "es",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "report copper"
+      ]
+    },
+    {
+      "case_id": "en-6",
+      "query": "Which record links a user with request activity?",
+      "category": "synthetic-domain",
+      "language": "en",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "archive silver"
+      ]
+    },
+    {
+      "case_id": "es-6",
+      "query": "¿Qué registro vincula un usuario con la actividad de una solicitud?",
+      "category": "synthetic-domain",
+      "language": "es",
+      "source_scope": "bmc_official",
+      "expected_terms": [
+        "archive silver"
+      ]
+    }
+  ]
+}

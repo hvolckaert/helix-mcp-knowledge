@@ -3,9 +3,32 @@
 The detailed capabilities of the current version are retained here so the
 repository README can stay focused on first use and evaluation.
 
+## Changes in 1.31.10
+
+Retrieval reports now use nDCG version 2. A short list can receive less than
+full credit when it omits relevant documents. Before comparing historical
+reports, check the [evaluation guide](../evaluation/README.md).
+
+The evaluator records semantic execution and fallback for each measured mode.
+Use `summary.quality.baseline` for overall service quality. Hybrid summary fields
+are null when the full comparison is unavailable.
+
+This version refreshes the PDF parser and the pinned dependencies for semantic
+search and reranking. If the dashboard marks either optional component as
+requiring an update, update it there. Lexical search remains available.
+
+The bilingual evaluation reproduces the lexical baseline. Search ranking,
+scope filters and the glossary remain unchanged.
+
+The optional OCR worker now blocks both Pillow ImageMath imports. Pillow
+13.0.0 remains affected by [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9).
+The [temporary exception](../requirements/README.md#temporary-ocr-audit-exception)
+applies only to the OCR lock audit and expires on 8 January 2027 at 00:00 UTC.
+It does not cover other applications that use Pillow.
+
 ## Release status
 
-Version 1.31.9 provides:
+Version 1.31.10 provides:
 
 - validated YAML configuration and Pydantic domain models;
 - project registration and active-project resolution;
