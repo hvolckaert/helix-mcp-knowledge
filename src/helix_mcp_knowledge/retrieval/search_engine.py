@@ -4,7 +4,8 @@ import json
 import logging
 import sqlite3
 from collections.abc import Mapping, Sequence
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Literal
 
 from ..catalog.products import ProductCatalog
 from ..catalog.versions import normalize_version, version_sort_key
@@ -46,6 +47,24 @@ _DIVERSITY_CANDIDATE_MULTIPLIER = 4
 _LOGGER = logging.getLogger(__name__)
 
 
+SemanticStatus = Literal[
+    "disabled", "unavailable", "embedding_error", "index_error", "executed_empty", "executed"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class SemanticExecution:
+    """Per-search counts only. No query, result identifiers or backend messages."""
+
+    status: SemanticStatus
+    candidates_before_filters: int = 0
+    candidates_after_filters: int = 0
+
+    @property
+    def executed(self) -> bool:
+        return self.status in ("executed", "executed_empty")
+
+
 class SearchEngine:
     def __init__(
         self,
@@ -74,11 +93,27 @@ class SearchEngine:
         *,
         reranker_enabled: bool | None = None,
     ) -> SearchResponse:
+        response, _ = self.search_with_diagnostics(
+            request,
+            semantic_enabled=self.config.retrieval.semantic.enabled,
+            reranker_enabled=False if reranker_enabled is False else None,
+        )
+        return response
+
+    def search_with_diagnostics(
+        self,
+        request: SearchRequest,
+        *,
+        semantic_enabled: bool,
+        reranker_enabled: bool | None = None,
+    ) -> tuple[SearchResponse, SemanticExecution]:
+        """Run one mode without changing the engine's shared configuration."""
+
         if request.top_k > self.config.retrieval.max_top_k:
             raise SearchValidationError(
                 f"top_k cannot exceed configured maximum {self.config.retrieval.max_top_k}"
             )
-        if not self.config.retrieval.lexical.enabled and not self.config.retrieval.semantic.enabled:
+        if not self.config.retrieval.lexical.enabled and not semantic_enabled:
             raise SearchValidationError("both lexical and semantic retrieval are disabled")
 
         effective = self.project_context.resolve(request.project_id)
@@ -100,11 +135,14 @@ class SearchEngine:
         project_id = project.id if project else None
         where, parameters = self._filters(request, project_id, product_id, version)
         reranker_runtime = self._resolve_reranker_runtime()
-        if reranker_enabled is False:
+        # Evaluation may opt into an injected backend. A live provider remains authoritative.
+        if reranker_enabled is False or (
+            reranker_enabled is True and self.reranker_runtime_provider is None
+        ):
             reranker_runtime = RerankerRuntime(
-                enabled=False,
+                enabled=reranker_enabled,
                 candidates=reranker_runtime.candidates,
-                backend=None,
+                backend=reranker_runtime.backend if reranker_enabled else None,
             )
         reranker_candidate_limit = (
             min(reranker_runtime.candidates, RERANKER_MAX_CANDIDATES)
@@ -120,13 +158,15 @@ class SearchEngine:
             if self.config.retrieval.lexical.enabled
             else []
         )
-        semantic_ids = self._semantic_candidates(
+        status, semantic_ids = self._semantic_candidates(
             request,
             project_id,
             product_id,
             version,
             candidate_limit,
+            enabled=semantic_enabled,
         )
+        semantic_count = len(semantic_ids)
         candidate_ids = list(dict.fromkeys([*lexical_ids, *semantic_ids]))
         rows = self._rows_by_ids(candidate_ids, where, parameters)
         rows_by_id = {row["chunk_id"]: row for row in rows}
@@ -157,7 +197,7 @@ class SearchEngine:
             runtime=reranker_runtime,
         )
         selected = self._diversify_candidates(reranked, rows_by_id, request.top_k)
-        return SearchResponse(
+        response = SearchResponse(
             query=request.query,
             context=SearchContext(
                 project_id=project_id,
@@ -178,6 +218,7 @@ class SearchEngine:
                 for rank, candidate in enumerate(selected, start=1)
             ],
         )
+        return response, SemanticExecution(status, semantic_count, len(semantic_ids))
 
     def _rerank_candidates(
         self,
@@ -355,18 +396,20 @@ class SearchEngine:
         product_id: str | None,
         version: str | None,
         limit: int,
-    ) -> list[str]:
-        if not self.config.retrieval.semantic.enabled:
-            return []
+        *,
+        enabled: bool,
+    ) -> tuple[SemanticStatus, list[str]]:
+        if not enabled:
+            return "disabled", []
         if self.embedder is None or not self.vector_index.enabled:
             if self.config.retrieval.lexical.enabled:
-                return []
+                return "unavailable", []
             raise SearchValidationError("semantic retrieval is enabled but not configured")
         try:
             vectors = self.embedder.encode([request.query])
         except SemanticBackendError:
             if self.config.retrieval.lexical.enabled:
-                return []
+                return "embedding_error", []
             raise
         if len(vectors) != 1:
             raise SearchValidationError("embedder did not return one query vector")
@@ -386,9 +429,11 @@ class SearchEngine:
             )
         except SemanticBackendError:
             if self.config.retrieval.lexical.enabled:
-                return []
+                return "index_error", []
             raise
-        return [candidate.chunk_id for candidate in candidates]
+        if not candidates:
+            return "executed_empty", []
+        return "executed", [candidate.chunk_id for candidate in candidates]
 
     def _rows_by_ids(
         self,

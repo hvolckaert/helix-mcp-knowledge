@@ -16,6 +16,7 @@ from helix_mcp_knowledge.evaluation import (
     render_evaluation_markdown,
 )
 from helix_mcp_knowledge.models.search import SearchRequest
+from helix_mcp_knowledge.retrieval.search_engine import SemanticExecution
 
 
 class FakeEngine:
@@ -36,41 +37,42 @@ class FakeEngine:
             )
         )
 
-    def search(self, request, *, reranker_enabled=None):
-        mode = (
-            "reranked"
-            if self.config.retrieval.reranker.enabled
-            else "baseline"
-            if self.config.retrieval.semantic.enabled
-            else "lexical"
+    def search_with_diagnostics(self, request, *, semantic_enabled, reranker_enabled):
+        execution = (
+            SemanticExecution("executed", 1, 1)
+            if semantic_enabled
+            else SemanticExecution("disabled")
         )
+        mode = "reranked" if reranker_enabled else "baseline" if semantic_enabled else "lexical"
         self.calls.append(mode)
         if request.query in self.empty_queries:
-            return SimpleNamespace(results=[])
+            return SimpleNamespace(results=[]), SemanticExecution(
+                "executed_empty" if semantic_enabled else "disabled"
+            )
         expected = SimpleNamespace(
             document_id="doc-expected",
             title="Expected",
             heading_path=[],
             text="normalization and reconciliation",
-            match=SimpleNamespace(reranked=self.config.retrieval.reranker.enabled),
+            match=SimpleNamespace(reranked=reranker_enabled),
         )
         unrelated = SimpleNamespace(
             document_id="doc-other",
             title="Other",
             heading_path=[],
             text="unrelated",
-            match=SimpleNamespace(reranked=self.config.retrieval.reranker.enabled),
+            match=SimpleNamespace(reranked=reranker_enabled),
         )
-        reranker_applied = self.config.retrieval.reranker.enabled and self.reranker_available
+        reranker_applied = reranker_enabled and self.reranker_available
         expected.match.reranked = reranker_applied
         unrelated.match.reranked = reranker_applied
         if reranker_applied:
             results = [unrelated, expected]
-        elif self.config.retrieval.semantic.enabled:
+        elif semantic_enabled:
             results = [expected, unrelated]
         else:
             results = [unrelated]
-        return SimpleNamespace(results=results)
+        return SimpleNamespace(results=results), execution
 
 
 def test_evaluation_compares_lexical_and_hybrid_rankings(tmp_path: Path) -> None:
